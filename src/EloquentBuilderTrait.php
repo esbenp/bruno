@@ -120,6 +120,8 @@ trait EloquentBuilderTrait
         // $value, $not, $key, $operator
         extract($filter);
 
+        $this->assertColumnIdentifier($key);
+
         $dbType = $queryBuilder->getConnection()->getDriverName();
 
         $tablePrefix = '';
@@ -147,7 +149,8 @@ trait EloquentBuilderTrait
                     ];
 
                     $castToText = (($dbType === 'pgsql') ? 'TEXT' : 'CHAR');
-                    $databaseField = DB::raw(sprintf('CAST(%s%s AS ' . $castToText . ')', $tablePrefix, $key));
+                    $qualifiedColumn = $this->wrapQualifiedColumn($queryBuilder, $tablePrefix, $key);
+                    $databaseField = DB::raw(sprintf('CAST(%s AS %s)', $qualifiedColumn, $castToText));
                     $clauseOperator = ($not ? 'NOT':'') . (($dbType === 'pgsql') ? 'ILIKE' : 'LIKE');
                     $value = $valueString[$operator];
                     break;
@@ -238,6 +241,8 @@ trait EloquentBuilderTrait
                 $direction = 'ASC';
             }
 
+            $this->assertColumnIdentifier($key);
+
             $customSortMethod = $this->hasCustomMethod('sort', $key);
             if ($customSortMethod) {
                 $joins[] = $key;
@@ -323,5 +328,34 @@ trait EloquentBuilderTrait
             $table = $model->getTable();
             $queryBuilder->select(sprintf('%s.*', $table));
         }
+    }
+
+    /**
+     * @param string $key
+     * @throws InvalidArgumentException
+     */
+    private function assertColumnIdentifier($key)
+    {
+        if (!is_string($key) || $key === '' || strlen($key) > 128) {
+            throw new InvalidArgumentException('Invalid filter or sort key.');
+        }
+
+        $identifier = '[a-zA-Z_][a-zA-Z0-9_]*';
+        $jsonPath = '(->(' . $identifier . '|[0-9]+))*';
+
+        if (!preg_match('/^' . $identifier . '(\.' . $identifier . ')*' . $jsonPath . '$/', $key)) {
+            throw new InvalidArgumentException('Invalid filter or sort key.');
+        }
+    }
+
+    /**
+     * @param EloquentBuilder|\Illuminate\Database\Query\Builder $queryBuilder
+     * @param string $tablePrefix
+     * @param string $key
+     * @return string
+     */
+    private function wrapQualifiedColumn($queryBuilder, $tablePrefix, $key)
+    {
+        return $queryBuilder->getConnection()->getQueryGrammar()->wrap($tablePrefix . $key);
     }
 }
